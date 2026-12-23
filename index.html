@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>text2image | 文字を画像に</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#202a29;background:#f7f8f6;font:14px system-ui,sans-serif}
+header{background:white;border-bottom:1px solid #dde3df}
+nav,main{max-width:1240px;margin:auto;padding:0 4%}
+nav,.row,.switch{display:flex;align-items:center;gap:12px}
+nav{height:76px;font-size:21px;letter-spacing:-.7px}
+.logo{background:#146958;color:white;padding:6px 9px;border-radius:10px;font:bold 22px Georgia}
+button{cursor:pointer;background:#146958;color:white;border:none;border-radius:10px;padding:13px 20px;font:bold 14px system-ui;margin-left:auto}
+button:hover{background:#095345}
+button:disabled{opacity:.5;cursor:default}
+svg{vertical-align:middle;margin-right:8px}
+main{display:grid;grid-template-columns:330px minmax(0,1fr);gap:26px;margin:36px auto}
+aside,section{background:white;border:1px solid #dce2df;border-radius:16px;overflow:hidden}
+aside{padding:24px;display:grid;gap:19px}
+h2{margin:0;font-size:16px}
+label{display:grid;gap:8px;font-weight:600;font-size:13px;min-width:0;flex:1}
+textarea,select,input[type=number],.color{border:1px solid #d6deda;border-radius:8px;background:white;color:inherit;font:15px system-ui;width:100%;padding:10px}
+textarea{resize:vertical;min-height:80px;line-height:1.6}
+input,textarea,select{accent-color:#146958;outline-color:#146958}
+input[type=checkbox]{width:17px;height:17px;margin:0}
+.switch{gap:7px;display:flex}
+.color{display:flex;align-items:center;gap:6px;font:13px monospace;padding:7px;cursor:pointer}
+input[type=color]{width:28px;height:28px;padding:0;border:none;background:none;cursor:pointer}
+input::-webkit-color-swatch-wrapper{padding:0}
+input::-webkit-color-swatch{border:1px solid #0002;border-radius:5px}
+hr{width:100%;border:0;border-top:1px solid #e6ebe8;margin:3px 0}
+section{display:flex;flex-direction:column}
+section .row{padding:19px 23px;justify-content:space-between}
+output{font-size:13px;color:#576661;font-variant-numeric:tabular-nums}
+.stage{flex:1;display:grid;place-items:center;padding:7%;background:radial-gradient(#cbd4cf .85px,transparent 1px) 0 0/15px 15px,#edf1ee;border-top:1px solid #dde4df}
+canvas{width:100%;height:auto;box-shadow:0 5px 22px #1d382119}
+.transparent{background:repeating-conic-gradient(#e7e7e7 0 25%,white 0 50%) 0 0/20px 20px}
+@media(max-width:800px){
+main{grid-template-columns:1fr;margin:16px auto;gap:16px}
+section{grid-row:1}
+nav{height:64px;font-size:18px}
+button{padding:11px}
+section .row{padding:12px 16px}
+.stage{padding:5%}
+}
+</style>
+<header><nav><span class="logo">Tt</span><strong>text2image</strong>
+<button id="save"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M3 16v5h18v-5"/></svg>PNG を保存</button></nav></header>
+<main>
+<aside>
+<h2><label for="message" style="font-size:inherit">テキスト</label></h2>
+<textarea id="message" rows="3" placeholder="文字を入力してください">こんにちは、世界！</textarea>
+<div class="row">
+<label>フォント<select id="font"><option value="sans-serif">ゴシック体</option><option value="serif">明朝体</option><option value="monospace">等幅</option></select></label>
+<label>文字サイズ (px)<input id="size" type="number" min="1" max="4096" value="96" required></label>
+</div>
+<div class="row">
+<label>文字揃え<select id="align"><option value="center">中央揃え</option><option value="left">左揃え</option><option value="right">右揃え</option></select></label>
+<label class="switch"><input type="checkbox" id="bold" checked>太字</label>
+</div>
+<div class="row">
+<label>文字色<span class="color"><input type="color" id="ink" value="#193e36"><span id="inkHex"></span></span></label>
+<label>背景色<span class="color"><input type="color" id="paper" value="#ffffff"><span id="paperHex"></span></span></label>
+</div>
+<label class="switch"><input type="checkbox" id="clearBg">背景を透明にする</label>
+<hr>
+<h2>画像サイズ</h2>
+<div class="row">
+<label>幅 (px)<input type="number" id="width" min="1" max="4096" value="1200" required></label>
+<label>高さ (px)<input type="number" id="height" min="1" max="4096" value="630" required></label>
+</div>
+</aside>
+<section>
+<div class="row"><h2>プレビュー</h2><output id="status"></output></div>
+<div class="stage"><canvas aria-label="出力画像"></canvas></div>
+</section>
+</main>
+<script>
+const get = id => document.getElementById(id);
+const canvas = document.querySelector('canvas');
+const ctx = canvas.getContext('2d');
+function draw() {
+  for (const id of ['ink','paper']) get(id+'Hex').textContent = get(id).value.toUpperCase();
+  const transparent = get('clearBg').checked;
+  get('paper').disabled = transparent;
+  const invalid = document.querySelector('input:invalid');
+  get('save').disabled = !!invalid;
+  if (invalid) {
+    get('status').textContent = '1〜4096 の整数を入力してください';
+    return;
+  }
+  const w = canvas.width = get('width').valueAsNumber;
+  const h = canvas.height = get('height').valueAsNumber;
+  canvas.style.maxWidth = (matchMedia('(max-width:800px)').matches ? 260 : 540)*w/h+'px';
+  canvas.classList.toggle('transparent',transparent);
+  if (!transparent) {
+    ctx.fillStyle = get('paper').value;
+    ctx.fillRect(0,0,w,h);
+  }
+  const lines = get('message').value.split('\n');
+  const size = get('size').valueAsNumber;
+  ctx.font = (get('bold').checked ? 'bold ' : '')+size+'px '+get('font').value;
+  ctx.fillStyle = get('ink').value;
+  ctx.textAlign = get('align').value;
+  ctx.textBaseline = 'middle';
+  const x = {left:w*.05,center:w/2,right:w*.95}[ctx.textAlign];
+  let clipped = false;
+  lines.forEach((line,i) => {
+    const y = h/2 + (i-(lines.length-1)/2)*size*1.35;
+    const m = ctx.measureText(line);
+    if (line && (x<m.actualBoundingBoxLeft || x+m.actualBoundingBoxRight>w ||
+        y<m.actualBoundingBoxAscent || y+m.actualBoundingBoxDescent>h)) clipped = true;
+    ctx.fillText(line,x,y);
+  });
+  get('status').textContent = clipped ? '文字がはみ出しています' : w+' × '+h+' px';
+}
+document.querySelector('aside').addEventListener('input',draw);
+matchMedia('(max-width:800px)').addEventListener('change',draw);
+get('message').addEventListener('focus',event=>event.target.select(),{once:true});
+get('save').onclick = () => canvas.toBlob(blob=>{
+  if (!blob) {
+    get('status').textContent = '画像サイズを小さくしてください';
+    return;
+  }
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = 'text.png';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+});
+draw();
+</script>
+</html>
